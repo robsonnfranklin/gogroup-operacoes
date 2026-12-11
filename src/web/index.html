@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#005BAA">
+  <title>GoGroup Operações</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navegação principal">
+      <a class="wordmark" href="#dashboard" aria-label="GoGroup Operações, início">
+        <span><strong>GoGroup</strong><small>OPERAÇÕES</small></span>
+      </a>
+      <div class="workspace-label">ESPAÇO DE TRABALHO</div>
+      <nav class="primary-nav">
+        <button class="nav-item active" type="button" data-view="dashboard"><span class="nav-icon" aria-hidden="true">◫</span>Dashboard</button>
+        <button class="nav-item" type="button" data-view="excecoes"><span class="nav-icon" aria-hidden="true">▤</span>Central de exceções</button>
+        <button class="nav-item" type="button" data-view="consulta"><span class="nav-icon" aria-hidden="true">⌕</span>Consulta de pedido</button>
+        <button class="nav-item" type="button" data-view="assistente"><span class="nav-icon" aria-hidden="true">✳</span>Assistente operacional</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="local-status"><span class="status-dot"></span><span><b>Ambiente local</b><small>Processamento neste computador</small></span></div>
+        <div class="brand-asset-note">Área reservada para ativo oficial da marca. Nenhum logotipo foi recriado.</div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb"><span>GoGroup</span><b>/</b><strong id="breadcrumb-current">Dashboard</strong></div>
+        <div class="topbar-right"><span class="local-pill"><span class="status-dot"></span> Somente localhost</span><span class="avatar" aria-hidden="true">GO</span></div>
+      </header>
+
+      <main>
+        <section class="view active" id="view-dashboard" aria-labelledby="dashboard-title">
+          <div class="page-heading dashboard-heading">
+            <div><p class="eyebrow">OPERAÇÕES · VISÃO GERAL</p><h1 id="dashboard-title">Painel de operações</h1><p class="lede">Acompanhe exceções e investigue pedidos em um só lugar.</p></div>
+            <button class="button button-primary" type="button" data-go="consulta">Consultar um pedido <span aria-hidden="true">→</span></button>
+          </div>
+          <div class="availability-banner"><span class="banner-symbol" aria-hidden="true">i</span><div><strong id="priority-banner-title">Metodologia proposta da solução — não é política oficial da GoGroup</strong><p id="priority-banner-copy">A ordem sugerida usa apenas os critérios determinísticos do motor e respeita a capacidade configurada. Toda decisão permanece sujeita à aprovação humana.</p></div></div>
+          <div class="section-title-row"><div><p class="eyebrow">ACOMPANHAMENTO</p><h2>Visão das filas</h2></div><span class="data-state" id="priority-refresh-state">Carregando avaliação local…</span></div>
+          <div class="queue-grid">
+            <article class="queue-card treatment-card"><div class="queue-top"><span class="queue-icon blue-icon" aria-hidden="true">↗</span><span class="tiny-state">MOTOR LOCAL</span></div><h3>Fila de tratamento</h3><p>Pedidos em aberto e em análise, classificados pela proposta.</p><div class="queue-foot"><span>Na fila</span><b id="queue-treatment-count">—</b></div></article>
+            <article class="queue-card follow-card"><div class="queue-top"><span class="queue-icon coral-icon" aria-hidden="true">◷</span><span class="tiny-state">FORA DA CAPACIDADE</span></div><h3>Fila de acompanhamento</h3><p>Pedidos aguardando transportadora ou retorno do cliente.</p><div class="queue-foot"><span>Total agregado</span><b id="queue-follow-count">—</b></div></article>
+            <article class="queue-card status-card"><div class="queue-top"><span class="queue-icon pink-icon" aria-hidden="true">◇</span><span class="tiny-state">REVISÃO HUMANA</span></div><h3>Status não mapeados</h3><p>Situações que precisam de interpretação operacional.</p><div class="queue-foot"><span>Total agregado</span><b id="queue-unmapped-count">—</b></div></article>
+          </div>
+          <section class="surface-card priority-panel" aria-labelledby="dashboard-priority-title">
+            <div class="priority-panel-heading"><div><p class="eyebrow">SUGESTÃO PARA HOJE</p><h2 id="dashboard-priority-title">Pedidos dentro da capacidade diária</h2><p id="dashboard-priority-meta" class="muted">Carregando indicadores agregados…</p></div><button class="button button-dark" type="button" data-go="excecoes">Ver Central de Exceções <span aria-hidden="true">→</span></button></div>
+            <p class="proposal-note">Prioridade é ordem de atenção; tratamento indicado é mostrado separadamente. A seleção não executa ações.</p>
+            <div class="table-wrap"><table class="priority-table"><thead><tr><th>Posição</th><th>Referência local</th><th>Status</th><th>Exceção</th><th>Tratamento indicado</th><th>Justificativa</th></tr></thead><tbody id="dashboard-priority-body"><tr><td colspan="6">Carregando…</td></tr></tbody></table></div>
+          </section>
+          <div class="lower-grid">
+            <section class="surface-card workflow-card"><div class="card-heading"><div><p class="eyebrow">FLUXO DE TRABALHO</p><h2>Da investigação à decisão</h2></div><span class="decor-block" aria-hidden="true"></span></div><div class="workflow-steps"><div><span>01</span><b>Consultar</b><p>Recupere a avaliação local pela referência do pedido.</p></div><div><span>02</span><b>Investigar</b><p>Revise status, prazo, transportadora e informações disponíveis.</p></div><div><span>03</span><b>Aprovar</b><p>Uma pessoa responsável valida qualquer recomendação.</p></div></div></section>
+            <section class="surface-card quick-card"><p class="eyebrow">ACESSO RÁPIDO</p><h2>Investigue uma exceção</h2><p>Consulte a avaliação determinística sem exibir a referência nos resultados.</p><button class="button button-dark" type="button" data-go="consulta">Abrir consulta <span aria-hidden="true">→</span></button><div class="quick-shape" aria-hidden="true"></div></section>
+          </div>
+        </section>
+
+        <section class="view" id="view-excecoes" aria-labelledby="exceptions-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">OPERAÇÕES · TRIAGEM</p><h1 id="exceptions-title">Central de exceções</h1><p class="lede">Localize uma ocorrência para investigar com as regras determinísticas.</p></div></div>
+          <section class="surface-card priority-center" aria-labelledby="exceptions-priority-title">
+            <div class="priority-panel-heading"><div><p class="eyebrow">PROPOSTA DA SOLUÇÃO</p><h2 id="exceptions-priority-title">Sugestões para tratamento no dia</h2><p id="central-priority-meta" class="muted">Carregando avaliação determinística…</p></div><span class="secure-label">Aprovação humana necessária</span></div>
+            <div class="priority-callout"><b>Metodologia proposta — não representa política oficial da GoGroup.</b><span>Ordenação por exposição esperada a reembolso; desempates por probabilidade oficial, atraso em dias úteis e idade da exceção. Dados ausentes são sinalizados, não substituídos por zero. A recomendação de tratamento não define a prioridade.</span></div>
+            <label for="priority-filter">Filtrar sugestões exibidas</label><input id="priority-filter" type="search" placeholder="Status, exceção ou referência local" autocomplete="off">
+            <p id="central-priority-message" class="message" role="status" aria-live="polite"></p>
+            <div class="table-wrap"><table class="priority-table"><thead><tr><th>Posição</th><th>Referência local</th><th>Status</th><th>Exceção</th><th>Tratamento indicado</th><th>Justificativa</th><th></th></tr></thead><tbody id="central-priority-body"><tr><td colspan="7">Carregando…</td></tr></tbody></table></div>
+          </section>
+          <p class="human-note"><span aria-hidden="true">●</span> A posição é uma sugestão de ordem de atenção. Nenhum reenvio, reembolso ou cancelamento é executado pela interface.</p>
+        </section>
+
+        <section class="view" id="view-consulta" aria-labelledby="consult-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">OPERAÇÕES · INVESTIGAÇÃO</p><h1 id="consult-title">Consulta de pedido</h1><p class="lede">A avaliação é recuperada do serviço local. A referência não é exibida no resultado.</p></div><span class="secure-label"><span class="status-dot"></span> Consulta local</span></div>
+          <section class="surface-card search-panel" aria-labelledby="lookup-title">
+            <div class="panel-heading"><span class="panel-icon" aria-hidden="true">⌕</span><div><p class="eyebrow">BUSCA SEGURA</p><h2 id="lookup-title">Localizar pedido</h2></div></div>
+            <form id="lookup-form"><label for="reference">Referência interna do pedido</label><div class="search-row"><input id="reference" name="reference" type="password" autocomplete="off" maxlength="256" required aria-describedby="reference-help"><button id="lookup-button" class="button button-primary" type="submit">Consultar</button></div><p id="reference-help" class="field-help">A referência é enviada somente ao serviço local e não aparece nos resultados.</p></form>
+            <p id="lookup-message" class="message" role="status" aria-live="polite"></p>
+          </section>
+          <section id="result-panel" class="surface-card result-panel" hidden aria-labelledby="result-title">
+            <div class="result-heading"><div><p class="eyebrow">AVALIAÇÃO DETERMINÍSTICA</p><h2 id="result-title">Resumo operacional</h2></div><span id="status-chip" class="status-chip"></span></div>
+            <dl id="result-details" class="details-grid"></dl>
+            <div id="reproduction-details" class="reproduction-panel" hidden><div class="subheading"><span class="mini-color-block" aria-hidden="true"></span><div><p class="eyebrow">TRATAMENTO INDICADO</p><h3>Informações para reprodução</h3></div></div><dl id="reproduction-list" class="details-grid compact"></dl></div>
+            <div id="warnings-area" class="warnings-grid"></div>
+            <p class="human-note"><span aria-hidden="true">●</span> Qualquer recomendação operacional exige aprovação humana. Nenhuma ação é executada pela interface.</p>
+          </section>
+        </section>
+
+        <section class="view" id="view-assistente" aria-labelledby="assistant-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">OPERAÇÕES · APOIO À INVESTIGAÇÃO</p><h1 id="assistant-title">Assistente operacional</h1><p class="lede">Faça uma pergunta sobre a consulta atual. O agente não altera as regras determinísticas.</p></div><span class="secure-label"><span class="status-dot"></span> Aprovação humana necessária</span></div>
+          <div class="assistant-layout"><section class="surface-card assistant-card"><div class="assistant-mark" aria-hidden="true"><span>✳</span><i></i><i></i></div><p class="eyebrow">ANÁLISE EM LINGUAGEM NATURAL</p><h2>Investigue com contexto controlado</h2><p class="assistant-description">A análise recebe apenas o contexto permitido da consulta. Referências internas e dados financeiros não são incluídos nesse contexto.</p>
+            <form id="analysis-form"><label for="analysis-request">O que deseja entender?</label><textarea id="analysis-request" rows="4" maxlength="2000" placeholder="Ex.: Quais informações ainda precisam ser verificadas?" required></textarea><button id="analysis-button" class="button button-primary" type="submit">Solicitar análise <span aria-hidden="true">→</span></button></form><p id="analysis-message" class="message" role="status" aria-live="polite"></p>
+            <section id="analysis-result" class="analysis-result" hidden aria-live="polite" aria-labelledby="analysis-result-title"></section>
+            <div id="ai-provider-status" class="ai-unavailable"><span class="ai-dot"></span><div><b id="ai-status-title">Verificando configuração do provedor</b><p id="ai-status-description">A configuração é consultada somente no servidor local.</p></div></div>
+          </section><aside class="assistant-aside"><div class="human-approval"><span class="approval-icon" aria-hidden="true">✓</span><p class="eyebrow">CONTROLE OPERACIONAL</p><h2>A decisão permanece com a equipe</h2><p>O agente pode ajudar a organizar uma investigação. Recomendações exigem avaliação e aprovação humanas.</p></div><div class="context-note"><b>Contexto mínimo</b><p>Somente informações operacionais relevantes da consulta são encaminhadas ao provedor quando ele estiver configurado e ativado.</p></div></aside></div>
+        </section>
+      </main>
+      <footer><span>GoGroup Operações <i class="footer-square" aria-hidden="true"></i> Identidade visual inspirada no Gocase Brandbook 2022</span><span>Interface restrita a localhost · provedor externo somente com opt-in</span></footer>
+    </div>
+  </div>
+</body>
+</html>
