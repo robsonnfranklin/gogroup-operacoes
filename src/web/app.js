@@ -187,10 +187,16 @@ async function atualizarStatusProvedor() {
   const box = $("#ai-provider-status");
   const title = $("#ai-status-title");
   const description = $("#ai-status-description");
+  const publicDemoWarning = $("#public-demo-warning");
   try {
     const response = await fetch("/api/status", { cache: "no-store" });
     const status = await response.json();
     if (!response.ok) throw new Error("status_unavailable");
+    publicDemoWarning.hidden = status.modo_publico !== true;
+    if (status.modo_publico === true) {
+      $("#reference").placeholder = "DEMO-001";
+      $("#reference").setAttribute("aria-describedby", "public-demo-warning");
+    }
     if (status.estado === "habilitado") {
       title.textContent = "Groq habilitado por configuração local";
       description.textContent = "A chamada ocorre somente após solicitação. Toda recomendação depende de aprovação humana.";

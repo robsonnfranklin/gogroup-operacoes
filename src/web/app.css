@@ -77,6 +77,10 @@ h1 { margin-bottom: 8px; font-size: clamp(27px, 3vw, 35px); line-height: 1.08; l
 .banner-symbol { display: grid; flex: 0 0 20px; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; background: var(--coral); font-size: 12px; font-weight: 800; }
 .availability-banner strong { display: block; margin: 1px 0 4px; font-size: 12px; }
 .availability-banner p { max-width: 780px; margin: 0; color: #5E6264; font-size: 11px; line-height: 1.5; }
+.public-demo-warning { margin: 0 0 22px; padding: 13px 16px; border-left: 4px solid var(--pink); color: var(--ink); background: var(--pale-pink); font-size: 12px; line-height: 1.55; }
+.public-demo-warning[hidden] { display: none; }
+.public-demo-warning strong { color: #7A174F; }
+.public-demo-warning code { padding: 2px 5px; background: rgba(255,255,255,.65); font-weight: 700; }
 .section-title-row { display: flex; justify-content: space-between; align-items: flex-end; margin: 0 0 15px; }
 .section-title-row .eyebrow { margin-bottom: 4px; }
 .section-title-row h2, .card-heading h2 { margin: 0; font-size: 19px; letter-spacing: -.035em; }

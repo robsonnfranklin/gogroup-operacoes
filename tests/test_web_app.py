@@ -83,6 +83,13 @@ class ProvedorComFalhaCategoriaFicticio:
 
 
 class TestWebApp(unittest.TestCase):
+    def setUp(self):
+        self.limitador_anterior = web_app._LIMITADOR_GROQ
+        web_app._LIMITADOR_GROQ = web_app.LimitadorRequisicoes()
+
+    def tearDown(self):
+        web_app._LIMITADOR_GROQ = self.limitador_anterior
+
     def test_resposta_ui_contem_apenas_campos_operacionais_permitidos(self):
         dados = web_app.preparar_resposta_consulta(resultado_sintetico())
         self.assertEqual(dados["estado"], "encontrado")
@@ -231,7 +238,7 @@ class TestWebApp(unittest.TestCase):
 
         env = {
             "GOGROUP_DEMO": "1",
-            "GROQ_ENABLED": "true",
+            "GROQ_ENABLED": "1",
             "GROQ_API_KEY": "CHAVE-SINTETICA-PRIVADA",
             "GROQ_MODEL": "openai/gpt-oss-20b",
         }
@@ -547,6 +554,9 @@ class TestWebApp(unittest.TestCase):
     def test_html_e_javascript_conectam_dashboard_e_central_a_priorizacao(self):
         html = (SRC / "web" / "index.html").read_text(encoding="utf-8")
         javascript = (SRC / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("public-demo-warning", html)
+        self.assertIn("Não informe dados reais", html)
+        self.assertIn("status.modo_publico", javascript)
         self.assertIn("dashboard-priority-body", html)
         self.assertIn("central-priority-body", html)
         self.assertIn("não representa política oficial da GoGroup", html)
@@ -556,6 +566,153 @@ class TestWebApp(unittest.TestCase):
     def test_servidor_configurado_somente_em_loopback(self):
         self.assertEqual(web_app.HOST_LOCAL, "127.0.0.1")
         self.assertEqual(web_app.PORTA_PADRAO, 8765)
+        with patch.dict("os.environ", {}, clear=True), patch.object(
+            web_app, "ThreadingHTTPServer"
+        ) as servidor_mock:
+            web_app.criar_servidor()
+        servidor_mock.assert_called_once_with(
+            ("127.0.0.1", 8765), web_app.HandlerLocal
+        )
+
+    def test_publicacao_exige_demo_antes_de_criar_servidor(self):
+        with patch.dict("os.environ", {
+            "GOGROUP_PUBLIC_DEMO": "1",
+            "GOGROUP_DEMO": "0",
+        }, clear=True), patch.object(web_app, "ThreadingHTTPServer") as servidor_mock:
+            with self.assertRaisesRegex(RuntimeError, "modo_publico_exige_demo"):
+                web_app.criar_servidor()
+        servidor_mock.assert_not_called()
+
+    def test_publicacao_usa_host_e_porta_render_configurados(self):
+        with patch.dict("os.environ", {
+            "GOGROUP_PUBLIC_DEMO": "1",
+            "GOGROUP_DEMO": "1",
+            "PORT": "18888",
+        }, clear=True), patch.object(web_app, "ThreadingHTTPServer") as servidor_mock:
+            web_app.criar_servidor()
+        servidor_mock.assert_called_once_with(
+            ("0.0.0.0", 18888), web_app.HandlerLocal
+        )
+
+    def test_publicacao_usa_porta_padrao_render_quando_port_ausente(self):
+        with patch.dict("os.environ", {
+            "GOGROUP_PUBLIC_DEMO": "1",
+            "GOGROUP_DEMO": "1",
+        }, clear=True), patch.object(web_app, "ThreadingHTTPServer") as servidor_mock:
+            web_app.criar_servidor()
+        servidor_mock.assert_called_once_with(
+            ("0.0.0.0", 10000), web_app.HandlerLocal
+        )
+
+    def test_publicacao_restringe_consultas_ao_demo_sem_acessar_fontes_reais(self):
+        resultado_agente = SimpleNamespace(
+            estado="aguardando_aprovacao_humana",
+            diagnostico="Diagnóstico totalmente fictício.",
+            informacoes_relevantes=(),
+            informacoes_indisponiveis=(),
+            recomendacao=None,
+            fundamentacao=(),
+        )
+        with patch.dict("os.environ", {
+            "GOGROUP_PUBLIC_DEMO": "1",
+            "GOGROUP_DEMO": "1",
+        }, clear=True), patch.object(
+            web_app.servico_consulta, "consultar_pedido"
+        ) as consulta_real, patch.object(
+            web_app.motor_priorizacao, "avaliar_pedidos"
+        ) as motor_real, patch.object(
+            web_app.motor_priorizacao, "ler_csv"
+        ) as csv_real, patch.object(
+            web_app, "obter_agente_operacoes"
+        ) as obter_agente:
+            obter_agente.return_value.responder.return_value = resultado_agente
+            status_demo, demo = web_app.processar_consulta({"referencia": "DEMO-001"})
+            status_real, rejeitada = web_app.processar_consulta(
+                {"referencia": "REF-NAO-DEMO"}
+            )
+            status_analise_demo, analise_demo = web_app.processar_analise({
+                "referencia": "DEMO-001",
+                "solicitacao": "Investigue somente este exemplo fictício.",
+            })
+            status_analise, analise_rejeitada = web_app.processar_analise({
+                "referencia": "REF-NAO-DEMO",
+                "solicitacao": "Investigue este caso.",
+            })
+            status_prioridade, prioridade = web_app.processar_priorizacao()
+            consulta_real.assert_not_called()
+            motor_real.assert_not_called()
+            csv_real.assert_not_called()
+        self.assertEqual(status_demo, 200)
+        self.assertEqual(demo["estado"], "encontrado")
+        self.assertEqual(status_real, 422)
+        self.assertEqual(rejeitada["estado"], "nao_encontrado")
+        self.assertEqual(status_analise_demo, 200)
+        self.assertTrue(analise_demo["aprovacao_humana_necessaria"])
+        obter_agente.return_value.responder.assert_called_once()
+        self.assertEqual(status_analise, 422)
+        self.assertEqual(analise_rejeitada["estado"], "consulta_indisponivel")
+        self.assertEqual(status_prioridade, 200)
+        self.assertEqual(prioridade["estado"], "demo_isolado")
+
+    def test_limitador_groq_rejeita_excesso_sem_chamar_agente(self):
+        resultado_agente = SimpleNamespace(
+            estado="aguardando_aprovacao_humana",
+            diagnostico="Diagnóstico sintético.",
+            informacoes_relevantes=(),
+            informacoes_indisponiveis=(),
+            recomendacao=None,
+            fundamentacao=(),
+        )
+        with patch.dict("os.environ", {
+            "GOGROUP_PUBLIC_DEMO": "1",
+            "GOGROUP_DEMO": "1",
+            "GROQ_ENABLED": "1",
+            "GROQ_API_KEY": "CHAVE-SINTETICA",
+            "GROQ_MODEL": "MODELO-SINTETICO",
+            "GROQ_MAX_REQUESTS_PER_MINUTE": "1",
+        }, clear=True), patch.object(
+            web_app, "obter_agente_operacoes"
+        ) as obter_agente:
+            obter_agente.return_value.responder.return_value = resultado_agente
+            payload = {
+                "referencia": "DEMO-001",
+                "solicitacao": "Investigue o caso fictício.",
+            }
+            primeiro = web_app.processar_analise(payload)
+            segundo = web_app.processar_analise(payload)
+        self.assertEqual(primeiro[0], 200)
+        self.assertEqual(segundo[0], 429)
+        self.assertEqual(segundo[1]["estado"], "ia_indisponivel")
+        self.assertEqual(segundo[1]["categoria"], "limite_requisicoes")
+        self.assertTrue(segundo[1]["mensagem"])
+        obter_agente.return_value.responder.assert_called_once()
+
+    def test_health_check_responde_ok_e_rotas_nao_mapeadas_nao_servem_arquivos(self):
+        with socket.socket() as sock:
+            sock.bind((web_app.HOST_LOCAL, 0))
+            porta = sock.getsockname()[1]
+        servidor = web_app.criar_servidor(porta)
+        thread = threading.Thread(target=servidor.serve_forever, daemon=True)
+        thread.start()
+        try:
+            conexao = http.client.HTTPConnection(
+                "127.0.0.1", servidor.server_address[1], timeout=3
+            )
+            conexao.request("GET", "/healthz")
+            health = conexao.getresponse()
+            health_body = json.loads(health.read().decode("utf-8"))
+            conexao.request("GET", "/data/raw/parametros.md")
+            missing = conexao.getresponse()
+            missing_body = json.loads(missing.read().decode("utf-8"))
+            conexao.close()
+        finally:
+            servidor.shutdown()
+            servidor.server_close()
+            thread.join(timeout=2)
+        self.assertEqual(health.status, 200)
+        self.assertEqual(health_body, {"status": "ok"})
+        self.assertEqual(missing.status, 404)
+        self.assertEqual(missing_body["estado"], "recurso_nao_encontrado")
 
     def test_groq_exige_opt_in_explicito_no_ambiente(self):
         with patch.dict("os.environ", {}, clear=True), patch.object(
@@ -570,12 +727,12 @@ class TestWebApp(unittest.TestCase):
         ) as provedor:
             web_app.criar_agente_operacoes()
             self.assertEqual(
-                web_app.estado_provedor_ia()["estado"], "configuracao_incompleta"
+                web_app.estado_provedor_ia()["estado"], "desativado"
             )
-        provedor.assert_called_once_with(enabled=True)
+        provedor.assert_called_once_with(enabled=False)
 
         with patch.dict("os.environ", {
-            "GROQ_ENABLED": "true",
+            "GROQ_ENABLED": "1",
             "GROQ_API_KEY": "CHAVE-SINTETICA",
             "GROQ_MODEL": "MODELO-SINTETICO",
         }, clear=True):

@@ -1,12 +1,15 @@
-"""Interface web local do GoGroup Operações, usando somente a stdlib.
+"""Interface web GoGroup Operações, usando somente a biblioteca padrão.
 
-O servidor é limitado a 127.0.0.1. Consultas acessam o serviço local apenas
-após solicitação do operador. O adaptador Groq permanece desativado e nenhuma
-resposta de IA é simulada.
+Por padrão, o servidor fica em 127.0.0.1. A publicação só é aceita no modo
+DEMO explicitamente habilitado; nesse caso as consultas usam dados fictícios.
+O adaptador Groq requer opt-in e nunca é simulado.
 """
 
 import json
 import os
+import threading
+import time
+from collections import deque
 from types import SimpleNamespace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,11 +27,18 @@ except ImportError:
 
 HOST_LOCAL = "127.0.0.1"
 PORTA_PADRAO = 8765
+HOST_PUBLICO = "0.0.0.0"
+PORTA_RENDER_PADRAO = 10000
+PORT_ENV = "PORT"
 LIMITE_CORPO_BYTES = 16 * 1024
 LIMITE_REFERENCIA_CHARS = 256
 LIMITE_SOLICITACAO_CHARS = 2000
 GROQ_ENABLED_ENV = "GROQ_ENABLED"
+GROQ_RATE_LIMIT_ENV = "GROQ_MAX_REQUESTS_PER_MINUTE"
+GROQ_RATE_LIMIT_PADRAO = 10
+GROQ_RATE_JANELA_SEGUNDOS = 60
 DEMO_ENABLED_ENV = "GOGROUP_DEMO"
+PUBLIC_DEMO_ENV = "GOGROUP_PUBLIC_DEMO"
 DEMO_REFERENCE = "DEMO-001"
 MENSAGENS_ERRO_GROQ = {
     "autenticacao": "A autenticação do provedor falhou. Verifique a configuração da credencial.",
@@ -54,9 +64,7 @@ TIPO_CONTEUDO = {
 }
 
 def groq_habilitado_por_ambiente():
-    return os.environ.get(GROQ_ENABLED_ENV, "").strip().casefold() in {
-        "1", "true", "yes", "on",
-    }
+    return os.environ.get(GROQ_ENABLED_ENV, "").strip() == "1"
 
 
 def criar_agente_operacoes():
@@ -79,6 +87,76 @@ def demo_habilitado_por_ambiente():
     return os.environ.get(DEMO_ENABLED_ENV, "").strip().casefold() in {
         "1", "true", "yes", "on",
     }
+
+
+def modo_publico_demo_habilitado():
+    """O modo de publicação só é ativado pelo valor explícito `1`."""
+    return os.environ.get(PUBLIC_DEMO_ENV, "").strip() == "1"
+
+
+def _demo_publico_configurado():
+    return os.environ.get(DEMO_ENABLED_ENV, "").strip() == "1"
+
+
+def configuracao_servidor():
+    """Retorna host/porta e falha fechado se o modo público não for DEMO."""
+    if not modo_publico_demo_habilitado():
+        return HOST_LOCAL, PORTA_PADRAO
+    if not _demo_publico_configurado():
+        raise RuntimeError("modo_publico_exige_demo")
+    valor_porta = os.environ.get(PORT_ENV, "").strip()
+    if not valor_porta:
+        porta = PORTA_RENDER_PADRAO
+    else:
+        try:
+            porta = int(valor_porta)
+        except ValueError as erro:
+            raise RuntimeError("porta_publica_invalida") from erro
+    if not 1 <= porta <= 65535:
+        raise RuntimeError("porta_publica_invalida")
+    return HOST_PUBLICO, porta
+
+
+class LimitadorRequisicoes:
+    """Limita chamadas em uma janela móvel, compartilhada por threads."""
+
+    def __init__(self, relogio=None, janela_segundos=GROQ_RATE_JANELA_SEGUNDOS):
+        self._relogio = relogio or time.monotonic
+        self._janela_segundos = janela_segundos
+        self._instantes = deque()
+        self._trava = threading.Lock()
+
+    def permitir(self, limite):
+        agora = self._relogio()
+        with self._trava:
+            while (self._instantes
+                   and agora - self._instantes[0] >= self._janela_segundos):
+                self._instantes.popleft()
+            if len(self._instantes) >= limite:
+                return False
+            self._instantes.append(agora)
+            return True
+
+
+_LIMITADOR_GROQ = LimitadorRequisicoes()
+
+
+def _limite_groq_por_minuto():
+    bruto = os.environ.get(
+        GROQ_RATE_LIMIT_ENV, str(GROQ_RATE_LIMIT_PADRAO)
+    ).strip()
+    try:
+        limite = int(bruto)
+    except (TypeError, ValueError):
+        return None
+    return limite if limite > 0 else None
+
+
+def _referencia_publica_permitida(referencia):
+    """Em publicação, não deixa consulta alguma escapar do caso fictício."""
+    if not modo_publico_demo_habilitado():
+        return True
+    return _demo_publico_configurado() and referencia == DEMO_REFERENCE
 
 
 def criar_consulta_demo(referencia):
@@ -130,6 +208,10 @@ def _priorizacao_demo():
 
 def processar_priorizacao():
     """Lista somente vagas propostas; referências vão apenas para a UI local."""
+    if modo_publico_demo_habilitado():
+        if not _demo_publico_configurado():
+            return 503, {"estado": "configuracao_publica_invalida"}
+        return 200, _priorizacao_demo()
     if demo_habilitado_por_ambiente():
         return 200, _priorizacao_demo()
     try:
@@ -199,7 +281,11 @@ def estado_provedor_ia():
         estado = "configuracao_incompleta"
     else:
         estado = "habilitado"
-    return {"estado": estado, "modo_demo": demo_habilitado_por_ambiente()}
+    return {
+        "estado": estado,
+        "modo_demo": demo_habilitado_por_ambiente(),
+        "modo_publico": modo_publico_demo_habilitado(),
+    }
 
 
 def _valor_textual(valor, max_chars=500):
@@ -276,11 +362,16 @@ def processar_consulta(payload):
     if (not isinstance(referencia, str) or not referencia.strip()
             or len(referencia) > LIMITE_REFERENCIA_CHARS):
         return 400, {"estado": "referencia_invalida"}
-    if demo_habilitado_por_ambiente() or referencia.strip() == DEMO_REFERENCE:
-        resultado = criar_consulta_demo(referencia.strip())
+    referencia = referencia.strip()
+    if modo_publico_demo_habilitado():
+        if not _referencia_publica_permitida(referencia):
+            return 422, {"estado": "nao_encontrado"}
+        resultado = criar_consulta_demo(referencia)
+    elif demo_habilitado_por_ambiente() or referencia == DEMO_REFERENCE:
+        resultado = criar_consulta_demo(referencia)
     else:
         try:
-            resultado = servico_consulta.consultar_pedido(referencia.strip())
+            resultado = servico_consulta.consultar_pedido(referencia)
         except Exception:
             return 503, {"estado": "consulta_indisponivel"}
     exibicao = preparar_resposta_consulta(resultado)
@@ -298,17 +389,37 @@ def processar_analise(payload):
             or not isinstance(solicitacao, str) or not solicitacao.strip()
             or len(solicitacao) > LIMITE_SOLICITACAO_CHARS):
         return 400, {"estado": "solicitacao_invalida"}
+    referencia = referencia.strip()
+    solicitacao = solicitacao.strip()
+    if modo_publico_demo_habilitado() and not _referencia_publica_permitida(referencia):
+        return 422, {"estado": "consulta_indisponivel"}
+    if groq_habilitado_por_ambiente():
+        limite = _limite_groq_por_minuto()
+        if limite is None:
+            return 503, {
+                "estado": "ia_indisponivel",
+                "categoria": "limite_configuracao_invalida",
+                "mensagem": "O limite de análises por IA está configurado incorretamente.",
+            }
+        if not _LIMITADOR_GROQ.permitir(limite):
+            return 429, {
+                "estado": "ia_indisponivel",
+                "categoria": "limite_requisicoes",
+                "mensagem": MENSAGENS_ERRO_GROQ["limite_requisicoes"],
+            }
     try:
-        resultado_consulta = (
-            criar_consulta_demo(referencia.strip())
-            if (demo_habilitado_por_ambiente()
-                    or referencia.strip() == DEMO_REFERENCE)
-            else servico_consulta.consultar_pedido(referencia.strip())
-        )
+        if modo_publico_demo_habilitado():
+            if not _demo_publico_configurado():
+                return 503, {"estado": "configuracao_publica_invalida"}
+            resultado_consulta = criar_consulta_demo(referencia)
+        elif demo_habilitado_por_ambiente() or referencia == DEMO_REFERENCE:
+            resultado_consulta = criar_consulta_demo(referencia)
+        else:
+            resultado_consulta = servico_consulta.consultar_pedido(referencia)
         if getattr(resultado_consulta, "estado", None) != "encontrado":
             return 422, {"estado": "consulta_indisponivel"}
         resultado_agente = obter_agente_operacoes().responder(
-            resultado_consulta, solicitacao.strip()
+            resultado_consulta, solicitacao
         )
     except Exception:
         return 503, {"estado": "analise_indisponivel"}
@@ -378,6 +489,9 @@ class HandlerLocal(BaseHTTPRequestHandler):
 
     def do_GET(self):
         caminho = urlsplit(self.path).path
+        if caminho == "/healthz":
+            self._enviar(200, {"status": "ok"})
+            return
         if caminho == "/api/status":
             self._enviar(200, estado_provedor_ia())
             return
@@ -423,18 +537,22 @@ class HandlerLocal(BaseHTTPRequestHandler):
         self._enviar(status, resposta)
 
 
-def criar_servidor(porta=PORTA_PADRAO):
-    """Cria servidor exclusivamente no loopback; não aceita host externo."""
+def criar_servidor(porta=None):
+    """Cria servidor local ou, sob dupla confirmação, para a DEMO pública."""
+    host, porta_configurada = configuracao_servidor()
+    if porta is None or modo_publico_demo_habilitado():
+        porta = porta_configurada
     if not isinstance(porta, int) or isinstance(porta, bool) or not 1 <= porta <= 65535:
         raise ValueError("porta_invalida")
-    servidor = ThreadingHTTPServer((HOST_LOCAL, porta), HandlerLocal)
+    servidor = ThreadingHTTPServer((host, porta), HandlerLocal)
     servidor.daemon_threads = True
     return servidor
 
 
 def main():
     servidor = criar_servidor()
-    print(f"GoGroup Operações disponível em http://localhost:{servidor.server_port}")
+    host, porta = servidor.server_address[:2]
+    print(f"GoGroup Operações iniciado em {host}:{porta}")
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:

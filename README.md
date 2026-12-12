@@ -40,7 +40,7 @@ flowchart LR
     AGENT --> HUMAN[Aprovação humana]
 ```
 
-- **Servidor web**: serve a interface e as rotas locais em `127.0.0.1`.
+- **Servidor web**: usa `127.0.0.1:8765` localmente e só aceita bind público com a dupla confirmação do modo DEMO.
 - **Serviço de consulta**: associa a referência a uma avaliação atual do motor e rejeita referências ausentes, duplicadas ou inconsistentes.
 - **Motor**: aplica regras temporais, operacionais e financeiras documentadas; calcula a proposta de priorização em memória.
 - **Agente**: recebe somente os campos operacionais permitidos. Não altera os resultados determinísticos nem escolhe tratamentos.
@@ -67,9 +67,9 @@ Com o Groq habilitado, a solicitação em linguagem natural e o contexto minimiz
 
 ## Interface e modo DEMO
 
-A interface é servida somente em `localhost`. O modo DEMO é ativado no processo com `GOGROUP_DEMO=1` e usa exclusivamente a referência fictícia `DEMO-001`. Nesse modo, a consulta e a investigação não acessam o serviço de pedidos reais, CSVs ou parâmetros; a listagem de priorização empresarial fica desativada.
+A execução local padrão fica em `localhost`. O modo DEMO local é ativado com `GOGROUP_DEMO=1` e usa a referência fictícia `DEMO-001`. Na publicação, `GOGROUP_PUBLIC_DEMO=1` exige também `GOGROUP_DEMO=1`; todas as consultas ficam limitadas a `DEMO-001`, não acessam o serviço real, CSVs, parâmetros ou motor empresarial, e a priorização empresarial fica indisponível.
 
-O DEMO pode ser usado com o provedor de IA desativado. Se o Groq for habilitado para demonstrar a integração, somente o contexto fictício do DEMO será enviado; a chamada externa ainda depende de opt-in explícito.
+O DEMO pode ser usado com o provedor de IA desativado. Se o Groq for habilitado para demonstrar a integração, somente o contexto fictício fixo do DEMO é obtido pela aplicação; a chamada externa depende de opt-in explícito. A interface avisa para não inserir dados reais no texto livre.
 
 ## Tecnologias
 
@@ -128,6 +128,30 @@ py -B -m src.web_app
 ```
 
 `GROQ_API_KEY` é a credencial da conta, `GROQ_MODEL` escolhe o modelo e `GROQ_ENABLED=1` ativa explicitamente o provedor. Para desativá-lo, use `GROQ_ENABLED=0` ou remova a variável. O servidor precisa ser iniciado novamente para receber alterações feitas no ambiente do Windows.
+
+## Publicação no Render
+
+O serviço web do Render precisa escutar em `0.0.0.0` e na porta de `PORT`; quando a variável não estiver presente, a aplicação usa `10000`. A configuração pública é deliberadamente limitada ao DEMO e o processo falha ao iniciar se `GOGROUP_PUBLIC_DEMO=1` estiver ativo sem `GOGROUP_DEMO=1`. Consulte a [documentação de Web Services do Render](https://render.com/docs/web-services).
+
+No painel do Render, crie um **Web Service** conectado ao repositório e configure:
+
+- **Build Command:** `python -m compileall -q src`
+- **Start Command:** `python -B -m src.web_app`
+- **Health Check Path:** `/healthz`
+
+Defina as variáveis do serviço no painel do Render:
+
+| Variável | Valor / uso |
+| --- | --- |
+| `GOGROUP_PUBLIC_DEMO` | `1` para habilitar o bind público seguro |
+| `GOGROUP_DEMO` | `1` obrigatório junto com o modo público |
+| `PORT` | Fornecida pelo Render; fallback da aplicação: `10000` |
+| `GROQ_ENABLED` | `0` por padrão; use somente `1` para habilitar análises por IA |
+| `GROQ_API_KEY` | Segredo cadastrado no ambiente do serviço, nunca no repositório |
+| `GROQ_MODEL` | Nome do modelo escolhido para a integração |
+| `GROQ_MAX_REQUESTS_PER_MINUTE` | Limite inteiro positivo por processo; padrão `10` |
+
+Para publicar sem IA, configure `GROQ_ENABLED=0` e não forneça a chave. Para habilitar o Groq, cadastre `GROQ_API_KEY` como variável secreta e configure também `GROQ_MODEL`; somente `GROQ_ENABLED=1` ativa chamadas. O limite é uma janela móvel em memória por processo e se reinicia quando o serviço reinicia. No modo público, a aplicação só consulta o caso fictício fixo, mantém a priorização empresarial bloqueada e exibe um aviso para não inserir dados reais. Nenhum deploy ou chamada ao Groq é realizado por estas instruções.
 
 ## Testes
 
