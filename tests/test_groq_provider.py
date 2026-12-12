@@ -3,6 +3,7 @@
 import json
 import sys
 import unittest
+from dataclasses import replace
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
@@ -98,6 +99,36 @@ class TestGroqProvider(unittest.TestCase):
         self.assertEqual(len(corpo["messages"]), 2)
         self.assertIn("DEMO-MAQUINA-01", corpo["messages"][1]["content"])
         self.assertEqual(texto, "Resposta fictícia.")
+
+    def test_serializa_cada_pergunta_distinta_sem_reutilizar_requisicao(self):
+        corpos = []
+
+        def http_falso(request, timeout):
+            corpos.append(json.loads(request.data.decode("utf-8")))
+            return FakeResponse(resposta_http())
+
+        perguntas = (
+            "Qual é o status deste pedido DEMO?",
+            "Qual tratamento foi indicado no caso DEMO?",
+        )
+        with patch.dict("os.environ", {
+            "GROQ_API_KEY": "CHAVE-FICTICIA",
+            "GROQ_MODEL": "MODELO-FICTICIO",
+        }, clear=True), patch.object(
+            groq_provider, "urlopen", side_effect=http_falso
+        ) as http:
+            provedor = groq_provider.GroqProvider(enabled=True)
+            for pergunta in perguntas:
+                pedido = replace(pedido_sintetico(), solicitacao=pergunta)
+                provedor.gerar_resposta(pedido)
+
+        self.assertEqual(http.call_count, len(perguntas))
+        self.assertEqual(len(corpos), 2)
+        solicitacoes_enviadas = [
+            json.loads(corpo["messages"][1]["content"])["solicitacao"]
+            for corpo in corpos
+        ]
+        self.assertEqual(solicitacoes_enviadas, list(perguntas))
 
     def test_schema_strict_corresponde_exatamente_ao_contrato_do_agente(self):
         chamada = {}

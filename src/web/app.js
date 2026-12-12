@@ -9,6 +9,7 @@ const analysisForm = $("#analysis-form");
 const analysisButton = $("#analysis-button");
 const analysisMessage = $("#analysis-message");
 const analysisResult = $("#analysis-result");
+const INVALID_QUESTION_MESSAGE = "Digite uma pergunta válida para iniciar a investigação.";
 let currentReference = "";
 
 const viewLabels = {
@@ -34,6 +35,10 @@ function node(tag, className, value) {
 function setMessage(element, message, kind = "") {
   element.textContent = message;
   element.className = `message${kind ? ` ${kind}` : ""}`;
+}
+
+function perguntaValida(value) {
+  return typeof value === "string" && /[\p{L}\p{N}]/u.test(value);
 }
 
 function atualizarIndicadoresAmbiente(modoPublico) {
@@ -386,18 +391,24 @@ lookupForm.addEventListener("submit", async (event) => {
 
 analysisForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const solicitacao = $("#analysis-request").value.trim();
+  analysisResult.hidden = true;
+  analysisResult.replaceChildren();
+  analysisMessage.textContent = "";
+  if (!perguntaValida(solicitacao)) {
+    setMessage(analysisMessage, INVALID_QUESTION_MESSAGE, "error");
+    return;
+  }
   if (!currentReference) {
     setMessage(analysisMessage, "Consulte um pedido antes de solicitar uma análise.", "error");
     return;
   }
-  analysisResult.hidden = true;
-  analysisResult.replaceChildren();
   analysisButton.disabled = true;
   setMessage(analysisMessage, "Verificando disponibilidade do agente...");
   try {
     const { payload } = await post("/api/analise", {
       referencia: currentReference,
-      solicitacao: $("#analysis-request").value.trim(),
+      solicitacao,
     });
     if (payload.estado === "ia_indisponivel") {
       setMessage(analysisMessage, payload.mensagem, "error");

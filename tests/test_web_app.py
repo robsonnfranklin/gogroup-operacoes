@@ -72,6 +72,18 @@ class ProvedorEstruturadoFicticio:
         }, ensure_ascii=False)
 
 
+class ProvedorQueRespondeAPerguntaFicticia:
+    def __init__(self):
+        self.pedidos = []
+
+    def gerar_resposta(self, pedido):
+        self.pedidos.append(pedido)
+        return json.dumps({
+            "diagnostico": f"Resposta específica à pergunta: {pedido.solicitacao}",
+            "campos_relevantes": ["status_pedido"],
+        }, ensure_ascii=False)
+
+
 class ProvedorComFalhaCategoriaFicticio:
     def __init__(self, categoria):
         self.categoria = categoria
@@ -190,6 +202,65 @@ class TestWebApp(unittest.TestCase):
         self.assertNotIn("resposta", dados)
         self.assertNotIn("REF-SINTETICA", repr(dados))
         http.assert_not_called()
+
+    def test_pergunta_vazia_ou_pontuacao_e_rejeitada_sem_chamar_groq(self):
+        with patch.dict("os.environ", {
+            "GOGROUP_DEMO": "1",
+            "GROQ_ENABLED": "1",
+            "GROQ_API_KEY": "CHAVE-FICTICIA",
+            "GROQ_MODEL": "MODELO-FICTICIO",
+        }, clear=True), patch.object(
+            web_app, "AGENTE", None
+        ), patch.object(
+            web_app.servico_consulta, "consultar_pedido"
+        ) as consulta_real, patch.object(groq_provider, "urlopen") as http:
+            for solicitacao in ("", "   ", ".", "...", "?! —"):
+                with self.subTest(solicitacao=solicitacao):
+                    status, dados = web_app.processar_analise({
+                        "referencia": "DEMO-001",
+                        "solicitacao": solicitacao,
+                    })
+                    self.assertEqual(status, 400)
+                    self.assertEqual(dados["estado"], "solicitacao_invalida")
+                    self.assertEqual(
+                        dados["mensagem"],
+                        "Digite uma pergunta válida para iniciar a investigação.",
+                    )
+            consulta_real.assert_not_called()
+            http.assert_not_called()
+
+    def test_perguntas_distintas_no_demo_chegam_separadas_ao_provedor(self):
+        provedor = ProvedorQueRespondeAPerguntaFicticia()
+        agente_anterior = web_app.AGENTE
+        web_app.AGENTE = AgenteOperacoes(provedor)
+        pergunta_status = "Qual é o status deste pedido?"
+        pergunta_tratamento = "Qual tratamento o motor indicou?"
+        try:
+            with patch.dict("os.environ", {
+                "GOGROUP_DEMO": "1",
+                "GROQ_ENABLED": "0",
+            }, clear=True), patch.object(
+                web_app.servico_consulta, "consultar_pedido"
+            ) as consulta_real, patch.object(groq_provider, "urlopen") as http:
+                status_1, resposta_1 = web_app.processar_analise({
+                    "referencia": "DEMO-001",
+                    "solicitacao": pergunta_status,
+                })
+                status_2, resposta_2 = web_app.processar_analise({
+                    "referencia": "DEMO-001",
+                    "solicitacao": pergunta_tratamento,
+                })
+                consulta_real.assert_not_called()
+                http.assert_not_called()
+        finally:
+            web_app.AGENTE = agente_anterior
+        self.assertEqual((status_1, status_2), (200, 200))
+        self.assertEqual(len(provedor.pedidos), 2)
+        self.assertEqual(provedor.pedidos[0].solicitacao, pergunta_status)
+        self.assertEqual(provedor.pedidos[1].solicitacao, pergunta_tratamento)
+        self.assertIn(pergunta_status, resposta_1["diagnostico"])
+        self.assertIn(pergunta_tratamento, resposta_2["diagnostico"])
+        self.assertNotEqual(resposta_1["diagnostico"], resposta_2["diagnostico"])
 
     def test_rota_mapeia_categorias_seguras_sem_expor_erros_brutos(self):
         categorias = (
@@ -556,6 +627,10 @@ class TestWebApp(unittest.TestCase):
         javascript = (SRC / "web" / "app.js").read_text(encoding="utf-8")
         self.assertIn("public-demo-warning", html)
         self.assertIn("Não informe dados reais", html)
+        self.assertIn(
+            "Digite uma pergunta válida para iniciar a investigação.", javascript
+        )
+        self.assertIn("perguntaValida(solicitacao)", javascript)
         self.assertIn('rel="icon" type="image/svg+xml" href="/favicon.svg"', html)
         self.assertIn("status.modo_publico", javascript)
         for texto in (

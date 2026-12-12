@@ -33,6 +33,7 @@ PORT_ENV = "PORT"
 LIMITE_CORPO_BYTES = 16 * 1024
 LIMITE_REFERENCIA_CHARS = 256
 LIMITE_SOLICITACAO_CHARS = 2000
+MENSAGEM_PERGUNTA_INVALIDA = "Digite uma pergunta válida para iniciar a investigação."
 GROQ_ENABLED_ENV = "GROQ_ENABLED"
 GROQ_RATE_LIMIT_ENV = "GROQ_MAX_REQUESTS_PER_MINUTE"
 GROQ_RATE_LIMIT_PADRAO = 10
@@ -386,9 +387,16 @@ def processar_analise(payload):
     referencia = payload.get("referencia")
     solicitacao = payload.get("solicitacao")
     if (not isinstance(referencia, str) or not referencia.strip()
-            or len(referencia) > LIMITE_REFERENCIA_CHARS
-            or not isinstance(solicitacao, str) or not solicitacao.strip()
-            or len(solicitacao) > LIMITE_SOLICITACAO_CHARS):
+            or len(referencia) > LIMITE_REFERENCIA_CHARS):
+        return 400, {"estado": "solicitacao_invalida"}
+    if not isinstance(solicitacao, str):
+        return 400, {"estado": "solicitacao_invalida"}
+    if not agente_operacoes.solicitacao_valida(solicitacao):
+        return 400, {
+            "estado": "solicitacao_invalida",
+            "mensagem": MENSAGEM_PERGUNTA_INVALIDA,
+        }
+    if len(solicitacao) > LIMITE_SOLICITACAO_CHARS:
         return 400, {"estado": "solicitacao_invalida"}
     referencia = referencia.strip()
     solicitacao = solicitacao.strip()

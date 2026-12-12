@@ -19,7 +19,13 @@ except ImportError:
 
 
 INSTRUCOES_PROVEDOR = (
-    "Analise a exceção usando apenas os fatos e justificativas fornecidos. "
+    "Considere o campo solicitacao como a pergunta atual do operador em cada "
+    "requisição e responda a essa pergunta no campo diagnostico. Não substitua "
+    "uma pergunta específica por um resumo genérico da exceção nem reutilize "
+    "respostas de solicitações anteriores. Analise a exceção usando apenas os "
+    "fatos e justificativas fornecidos. Se a pergunta não puder ser respondida "
+    "com o contexto deste pedido ou não tiver relação com a exceção, explique "
+    "essa limitação sem inventar informações. "
     "Responda exclusivamente com um objeto JSON válido com as chaves "
     "diagnostico (texto curto) e campos_relevantes (lista de caminhos de campo "
     "existentes no contexto). Não inclua valores nos caminhos: a aplicação "
@@ -85,6 +91,14 @@ class ProvedorIA(Protocol):
     def gerar_resposta(self, pedido: PedidoProvedor) -> str:
         """Produz texto explicativo; não recebe autorização para executar ações."""
         ...
+
+
+def solicitacao_valida(solicitacao):
+    """Exige ao menos uma letra ou número para descartar pontuação vazia."""
+    return (
+        isinstance(solicitacao, str)
+        and any(caractere.isalnum() for caractere in solicitacao)
+    )
 
 
 @dataclass(frozen=True, repr=False)
@@ -252,7 +266,7 @@ class AgenteOperacoes:
         self._provedor = provedor
 
     def responder(self, resultado_consulta, solicitacao):
-        if not isinstance(solicitacao, str) or not solicitacao.strip():
+        if not solicitacao_valida(solicitacao):
             return ResultadoAgente(estado="solicitacao_invalida")
         try:
             contexto = montar_contexto(resultado_consulta)

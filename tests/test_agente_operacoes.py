@@ -16,6 +16,7 @@ from agente_operacoes import AgenteOperacoes
 class ProvedorFicticio:
     def __init__(self, resposta=None):
         self.pedido = None
+        self.pedidos = []
         self.resposta = resposta or json.dumps({
             "diagnostico": "A exceção está aberta e o prazo informado venceu.",
             "campos_relevantes": [
@@ -26,7 +27,20 @@ class ProvedorFicticio:
 
     def gerar_resposta(self, pedido):
         self.pedido = pedido
+        self.pedidos.append(pedido)
         return self.resposta
+
+
+class ProvedorQueRespondeAPergunta:
+    def __init__(self):
+        self.pedidos = []
+
+    def gerar_resposta(self, pedido):
+        self.pedidos.append(pedido)
+        return json.dumps({
+            "diagnostico": f"Resposta específica à solicitação: {pedido.solicitacao}",
+            "campos_relevantes": ["status_pedido"],
+        }, ensure_ascii=False)
 
 
 class ProvedorComErroFicticio:
@@ -213,10 +227,37 @@ class TestAgenteOperacoes(unittest.TestCase):
     def test_resposta_vazia_ou_solicitacao_invalida_nao_e_aprovada(self):
         agente = AgenteOperacoes(ProvedorFicticio("  "))
         resposta_vazia = agente.responder(consulta_sintetica(), "Explique.")
-        solicitacao_vazia = agente.responder(consulta_sintetica(), " ")
         self.assertEqual(resposta_vazia.estado, "resposta_invalida")
-        self.assertEqual(solicitacao_vazia.estado, "solicitacao_invalida")
         self.assertTrue(resposta_vazia.aprovacao_humana_necessaria)
+
+        provedor = ProvedorFicticio()
+        agente = AgenteOperacoes(provedor)
+        for solicitacao in ("", "   \t", ".", "...", "?! —"):
+            with self.subTest(solicitacao=solicitacao):
+                resultado = agente.responder(consulta_sintetica(), solicitacao)
+                self.assertEqual(resultado.estado, "solicitacao_invalida")
+        self.assertEqual(provedor.pedidos, [])
+
+    def test_perguntas_diferentes_sobre_o_mesmo_pedido_chegam_individualmente(self):
+        provedor = ProvedorQueRespondeAPergunta()
+        agente = AgenteOperacoes(provedor)
+        consulta = consulta_sintetica()
+        pergunta_status = "Qual é o status deste pedido?"
+        pergunta_tratamento = "Qual tratamento o motor indicou?"
+
+        resultado_status = agente.responder(consulta, pergunta_status)
+        resultado_tratamento = agente.responder(consulta, pergunta_tratamento)
+
+        self.assertEqual(len(provedor.pedidos), 2)
+        self.assertEqual(provedor.pedidos[0].solicitacao, pergunta_status)
+        self.assertEqual(provedor.pedidos[1].solicitacao, pergunta_tratamento)
+        self.assertIn("pergunta atual do operador", provedor.pedidos[0].instrucao)
+        self.assertIn("responda a essa pergunta", provedor.pedidos[1].instrucao)
+        self.assertIn("não tiver relação com a exceção", provedor.pedidos[1].instrucao)
+        self.assertIn("sem inventar informações", provedor.pedidos[1].instrucao)
+        self.assertIn(pergunta_status, resultado_status.diagnostico)
+        self.assertIn(pergunta_tratamento, resultado_tratamento.diagnostico)
+        self.assertNotEqual(resultado_status.diagnostico, resultado_tratamento.diagnostico)
 
 
 if __name__ == "__main__":
