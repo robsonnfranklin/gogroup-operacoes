@@ -556,13 +556,42 @@ class TestWebApp(unittest.TestCase):
         javascript = (SRC / "web" / "app.js").read_text(encoding="utf-8")
         self.assertIn("public-demo-warning", html)
         self.assertIn("Não informe dados reais", html)
+        self.assertIn('rel="icon" type="image/svg+xml" href="/favicon.svg"', html)
         self.assertIn("status.modo_publico", javascript)
+        for texto in (
+            "Demonstração pública",
+            "Ambiente público",
+            "Demonstração com dados exclusivamente fictícios",
+            "Hospedado no Render • Dados DEMO",
+            "Somente localhost",
+            "Ambiente local",
+            "Processamento neste computador",
+        ):
+            self.assertIn(texto, javascript)
+        for indicador in (
+            "environment-header-label",
+            "environment-sidebar-title",
+            "environment-sidebar-description",
+            "environment-footer",
+        ):
+            self.assertIn(indicador, html)
         self.assertIn("dashboard-priority-body", html)
         self.assertIn("central-priority-body", html)
         self.assertIn("não representa política oficial da GoGroup", html)
         self.assertIn("/api/priorizacao", javascript)
         self.assertIn("aplicarFiltroPrioridades", javascript)
         self.assertIn("Investigar", javascript)
+
+    def test_backend_identifica_modo_publico_e_local_para_indicadores(self):
+        with patch.dict("os.environ", {}, clear=True):
+            estado_local = web_app.estado_provedor_ia()
+        with patch.dict("os.environ", {
+            "GOGROUP_PUBLIC_DEMO": "1",
+            "GOGROUP_DEMO": "1",
+        }, clear=True):
+            estado_publico = web_app.estado_provedor_ia()
+        self.assertFalse(estado_local["modo_publico"])
+        self.assertTrue(estado_publico["modo_publico"])
     def test_servidor_configurado_somente_em_loopback(self):
         self.assertEqual(web_app.HOST_LOCAL, "127.0.0.1")
         self.assertEqual(web_app.PORTA_PADRAO, 8765)
@@ -698,6 +727,9 @@ class TestWebApp(unittest.TestCase):
             conexao = http.client.HTTPConnection(
                 "127.0.0.1", servidor.server_address[1], timeout=3
             )
+            conexao.request("GET", "/favicon.svg")
+            favicon = conexao.getresponse()
+            favicon_body = favicon.read().decode("utf-8")
             conexao.request("GET", "/healthz")
             health = conexao.getresponse()
             health_body = json.loads(health.read().decode("utf-8"))
@@ -709,6 +741,11 @@ class TestWebApp(unittest.TestCase):
             servidor.shutdown()
             servidor.server_close()
             thread.join(timeout=2)
+        self.assertEqual(favicon.status, 200)
+        self.assertEqual(favicon.getheader("Content-Type"), "image/svg+xml")
+        self.assertIn("#005BAA", favicon_body)
+        self.assertIn("#F37053", favicon_body)
+        self.assertIn("não é logotipo oficial", favicon_body)
         self.assertEqual(health.status, 200)
         self.assertEqual(health_body, {"status": "ok"})
         self.assertEqual(missing.status, 404)

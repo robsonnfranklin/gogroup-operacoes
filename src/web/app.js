@@ -36,6 +36,26 @@ function setMessage(element, message, kind = "") {
   element.className = `message${kind ? ` ${kind}` : ""}`;
 }
 
+function atualizarIndicadoresAmbiente(modoPublico) {
+  const indicadores = modoPublico
+    ? {
+        cabecalho: "Demonstração pública",
+        lateral: "Ambiente público",
+        descricao: "Demonstração com dados exclusivamente fictícios",
+        rodape: "Hospedado no Render • Dados DEMO",
+      }
+    : {
+        cabecalho: "Somente localhost",
+        lateral: "Ambiente local",
+        descricao: "Processamento neste computador",
+        rodape: "Área reservada para ativo oficial da marca. Nenhum logotipo foi recriado.",
+      };
+  $("#environment-header-label").textContent = indicadores.cabecalho;
+  $("#environment-sidebar-title").textContent = indicadores.lateral;
+  $("#environment-sidebar-description").textContent = indicadores.descricao;
+  $("#environment-footer").textContent = indicadores.rodape;
+}
+
 function navigate(viewName) {
   if (!viewLabels[viewName]) return;
   document.querySelectorAll(".view").forEach((view) => {
@@ -192,6 +212,7 @@ async function atualizarStatusProvedor() {
     const response = await fetch("/api/status", { cache: "no-store" });
     const status = await response.json();
     if (!response.ok) throw new Error("status_unavailable");
+    atualizarIndicadoresAmbiente(status.modo_publico === true);
     publicDemoWarning.hidden = status.modo_publico !== true;
     if (status.modo_publico === true) {
       $("#reference").placeholder = "DEMO-001";
